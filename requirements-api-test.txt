@@ -1,0 +1,5 @@
+# Test-only dependencies for the dedicated FastAPI API contract suite.
+# Keep the application runtime dependency set in requirements-api.txt.
+-r requirements-api.txt
+pytest
+httpx2>=2.0,<3
