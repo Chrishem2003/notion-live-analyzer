@@ -428,3 +428,58 @@ Close PR #119, or revert the Pydantic migration commits on its isolated branch i
 ### Next exact action
 
 Obtain human review of PR #119, then integrate it into PR #118 only after approval and rerun the strict-warning API and preflight suites at the resulting PR #118 head. Keep research-run write-back disabled and Production HOLD.
+
+
+## Batch 169 — Starlette TestClient and HTTP 422 deprecation cleanup (2026-11-29)
+
+**Status: implementation and exact-head push/pull-request CI passed on an isolated stacked PR; not merged or deployed.**
+
+### Read-first finding
+
+Read the current roadmap, engineering build log, editable planner, PRs #118/#119, and the exact PR #119 API job log. Batch 168's successful API contract run still emitted two Starlette compatibility warnings:
+
+- Starlette 1.10.0 fell back to plain `httpx` for `starlette.testclient.TestClient`, warning that `httpx2` should be installed.
+- Two research-run error paths referenced deprecated `status.HTTP_422_UNPROCESSABLE_ENTITY`; Starlette directs callers to `HTTP_422_UNPROCESSABLE_CONTENT` (both retain HTTP status 422).
+
+Official reference: [Starlette TestClient](https://www.starlette.io/testclient/) documents that TestClient uses `httpx2` and that plain `httpx` is deprecated. [Starlette status constants](https://github.com/Kludex/starlette/blob/main/starlette/status.py) defines `HTTP_422_UNPROCESSABLE_CONTENT = 422` and marks the old alias deprecated.
+
+### Implementation
+
+- Added test-only `requirements-api-test.txt`, including the existing API runtime requirements, pytest, and `httpx2>=2.0,<3`. The production `requirements-api.txt` was not changed; application outbound `httpx` remains available at runtime.
+- Changed the API contract workflow to install the test-only requirements file.
+- Added `-W error::starlette.exceptions.StarletteDeprecationWarning` beside the existing Pydantic v2 warning-as-error filter.
+- Added `tests/test_starlette_testclient_compat.py`, a functional local FastAPI route test asserting that TestClient returns an `httpx2.Response` with the expected 200 JSON response.
+- Replaced both deprecated `HTTP_422_UNPROCESSABLE_ENTITY` references in `api_server.py` with `HTTP_422_UNPROCESSABLE_CONTENT`; existing API contract tests exercise the 422 error paths and preserve the numeric status.
+- Added the new test/dependency paths and the stacked branch to the focused workflow filters.
+
+### Functional verification
+
+- Exact-head PR CI [46263818299](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46263818299): `api-auth-contract` and `preflight-safety` jobs completed successfully; the API suite executed 97 tests and preflight executed 47 tests; both compile steps passed.
+- Exact-head push CI [46263793054](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46263793054): both jobs completed successfully with the same 97 API and 47 preflight tests; both compile steps passed.
+- Both API runs installed `httpx2 2.16.2` and ran Pydantic and Starlette deprecation categories as errors. The API test logs contain no Starlette deprecation warning, no Pydantic v2 deprecation warning, and no use of the old HTTP 422 alias in the executed output. The compatibility test confirms the actual TestClient response is an `httpx2.Response`.
+- The workflow still emits a GitHub Actions Node.js 20 deprecation warning from `actions/checkout@v4` and `actions/setup-python@v5`; this is runner/action maintenance debt, not an application warning. It remains separate from this batch.
+
+### Changed files and final source read-back
+
+- `api_server.py` — blob `2c1f50a9051381178a00ecb3d23658de60105073`
+- `.github/workflows/research-run-preflight-safety.yml` — blob `5ba79b053425452bd5ba92d7ddbeb7d5651e3358`
+- `requirements-api-test.txt` — blob `3f229c893aa20c40b63f172b7fcf8adcc564baf0`
+- `tests/test_starlette_testclient_compat.py` — blob `9525bd92d32e68bbaab9aca143ef11e4031890df`
+
+All four files were fetched back at the exact tested head before this documentation append. The runbook append is being recorded on the same isolated branch; no runtime dependency or production image changed.
+
+### Scope, blockers and residual risks
+
+- PR #120 is draft/open/unmerged and stacks on PR #119's isolated branch. PR #119 itself remains draft/open/unmerged and has no human review; PR #118 remains the underlying safety PR. No PR merge or staging deployment occurred.
+- The status-code change preserves numeric HTTP 422, but deployed FastAPI/Starlette behavior remains unverified until an approved staging deployment and runtime acceptance.
+- The test-only `httpx2` dependency does not prove every downstream consumer or mocking library is compatible with the new response class; current contract tests and the focused response-type test pass.
+- Actual managed-host ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- No research data, credentials, secrets, Notion/Supabase records, production requirements, Render settings, or deployments changed. Research-run write-back remains disabled; Production HOLD.
+
+### Rollback
+
+Close PR #120 or revert its single implementation commit on the isolated branch. The production API dependency file is unchanged, so no production rollback is required. If the status-code alias must be restored for diagnosis, do so only on the isolated branch and remove the strict Starlette warning gate in the same reviewed change.
+
+### Next exact action
+
+Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic and Starlette test-compatibility changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD until owner-approved Host/proxy topology and staging runtime acceptance are complete.
