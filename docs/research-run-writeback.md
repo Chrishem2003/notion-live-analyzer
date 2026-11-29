@@ -483,3 +483,50 @@ Close PR #120 or revert its single implementation commit on the isolated branch.
 ### Next exact action
 
 Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic and Starlette test-compatibility changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD until owner-approved Host/proxy topology and staging runtime acceptance are complete.
+
+
+## Batch 170 — GitHub Actions Node 24 runtime compatibility (2026-11-29)
+
+**Status: implementation and exact-head push/pull-request CI passed; isolated workflow-only change; not merged or deployed.**
+
+### Read-first finding
+
+After Batch 169 passed, its workflow logs still emitted GitHub's Node.js 20 action deprecation warning for `actions/checkout@v4` and `actions/setup-python@v5`. The Python tests were passing, but the workflow still depended on deprecated action runtimes.
+
+Official release documentation confirms that checkout v7 and setup-python v7 run on Node 24. The workflow uses only `push` and `pull_request` triggers (not `pull_request_target` or `workflow_run`), so checkout's additional unsafe-fork safeguards do not change this workflow's event model. The hosted Ubuntu runner supports the Node 24 action runtime.
+
+References: [actions/checkout releases](https://github.com/actions/checkout/releases) and [actions/setup-python releases](https://github.com/actions/setup-python/releases).
+
+### Implementation
+
+- Updated both `actions/checkout@v4` references to `actions/checkout@v7`.
+- Updated both `actions/setup-python@v5` references to `actions/setup-python@v7`.
+- No Python version, dependency, test command, permissions, trigger, or application source changed in this batch.
+
+### Functional verification
+
+- Exact-head PR CI [46264157999](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46264157999): API-auth-contract and preflight-safety jobs passed; API suite executed 97 tests, preflight suite 47 tests; both compile steps passed.
+- Exact-head push CI [46264152988](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46264152988): both jobs passed with the same 97 API and 47 preflight tests; both compile steps passed.
+- Raw job logs show no Node.js 20 action deprecation warning, no Starlette deprecation warning, and no Pydantic v2 deprecation warning. The test suite remains strict for both Pydantic and Starlette deprecation categories.
+
+### Changed file and read-back
+
+- `.github/workflows/research-run-preflight-safety.yml` — blob `e6e118a21aec2e104cf4011fa988e210df53aba7`
+- Exact tested head: `c77e9129ec769f54103a746f2d36d9bfbbcd52e2`
+
+The workflow file was fetched back from the exact tested head; both checkout references and both setup-python references are v7, with no v4/v5 references remaining.
+
+### Blockers and residual risks
+
+- PR #120 remains draft/open/unmerged and is stacked on PR #119; PR #119 remains draft/open/unmerged on PR #118. No human review has been submitted on PRs #118, #119, or #120. No merge or deployment occurred.
+- The action runtime update only affects this focused workflow; other repository workflows may still use Node 20 actions and require a separate inventory.
+- Actual managed-host ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- No research data, credentials, secrets, Notion/Supabase records, production dependencies, Render settings, or deployments changed. Research-run write-back remains disabled; Production HOLD.
+
+### Rollback
+
+Close PR #120 or revert the workflow-only commit on its isolated branch. No production rollback is required.
+
+### Next exact action
+
+Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic v2, Starlette/httpx2 compatibility, and Node 24 workflow changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD.
