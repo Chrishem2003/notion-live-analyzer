@@ -585,3 +585,59 @@ On the isolated PR #120 head branch only, revert the Batch 172 commits in revers
 ### Next exact action
 
 Obtain owner/reviewer approval for PRs #119/#120 and #121. Separately verify protection and deployment status for the existing legacy feature branches before selecting a safe way to execute the two migrated workflows on their intended refs. Continue owner-authorized read-only staging inspection and synthetic-only recovery acceptance; keep research-run write-back disabled and Production HOLD.
+
+## Batch 173 — execute remaining feature workflow acceptance on the isolated PR stack (2026-11-30)
+
+**Status: both migrated feature workflows executed successfully on the isolated PR #120 stack. The focused regression suite passed. Shared-AI tests now use the dedicated test requirements and treat Pydantic/Starlette deprecations as errors. No merge or deployment.**
+
+### Read-first and branch safety
+
+After Batch 172, the two workflows were configured to run on a matching isolated PR base branch rather than pushing to existing legacy trigger branches.
+
+Read-only inspection found:
+- `feat/shared-ai-gateway` and `feat/shared-ai-gateway-clean` are unprotected; GitHub deployment records for those refs were empty.
+- `feat/shared-ai-gateway-clean` is the head of open draft PR #97, which is not mergeable and has no human review.
+- PR #111 is the active shared-gateway stack on `feat/shared-ai-gateway-rebase-oct25`, the existing base of PR #118. That branch is unprotected and is treated as a staging auto-deployment base in the roadmap.
+- No push was made to any legacy or staging base branch. GitHub deployment records do not establish external Render auto-deploy configuration, so they were not treated as proof that a branch is safe to push.
+
+### Implementation
+
+- Added `feat/pydantic-v2-api-contracts-20261128` to the pull_request branch list only in both migrated workflows. Existing `main` PR trigger and all push branch filters remain unchanged.
+- Added a static regression test asserting the isolated PR filter and unchanged push filters.
+- Updated the Shared AI security workflow to install `requirements-api-test.txt` (which brings in httpx2) plus the existing numpy/pandas test dependencies.
+- Added Pydantic v2 and Starlette deprecation warning-as-error flags to the Shared AI test command.
+- Added a static regression test requiring the dedicated test requirements and both strict warning flags.
+- Preserved `SHARED_AI_GATEWAY_ENABLED=false`, the synthetic CI-only token, `contents: read`, and the PostgreSQL 16 disposable `app_test` service.
+
+### Functional verification on exact head `130aa58dc3eb3e12942b17b727bad2e71d564158`
+
+- Focused research-run PR workflow [46422355054](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422355054): API authentication/safety 97 passed; preflight 52 passed; both compile steps passed.
+- Shared AI security workflow [46422354522](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422354522): gateway-security job succeeded; 38 tests passed; installed `httpx2` from `requirements-api-test.txt`; Pydantic and Starlette deprecation categories were configured as errors and no such warnings were emitted in the raw log.
+- User Job Database Integration workflow [46422354530](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422354530): disposable PostgreSQL 16 service started; all three SQL migrations applied; tenant isolation, idempotency, quota, cancellation, late-worker completion fencing and RPC privilege assertions passed; 12 concurrent reservations accepted exactly 3; service container stopped successfully.
+- Job records and raw logs for all three workflows were inspected. These were GitHub-hosted disposable CI resources, not managed staging or production databases.
+- Intermediate run [46422110631](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422110631) failed one new static assertion because the test literal was over-escaped. The test was corrected in commit `952dbbfd`, and exact-head run `46422355054` passed.
+- Intermediate PostgreSQL run `46422110484` was cancelled while its container was starting because newer commits superseded the run under the workflow concurrency policy. The final exact-head run `46422354530` completed successfully; this was not recorded as a test failure.
+
+### Changed files and exact read-back
+
+- `.github/workflows/shared-ai-security.yml` — final blob `f8b759532e4433084ab336205dbd485dba3c0421`
+- `.github/workflows/user-job-database-integration.yml` — final blob `3d515bddd5a26848daf38cd34080fec14ee18d59`
+- `tests/test_deployment_entrypoint_guard.py` — final blob `277a79ecd0e9bb0968202def9ed0956e7213080a`
+- Final PR #120 head at this checkpoint: `130aa58dc3eb3e12942b17b727bad2e71d564158`
+
+All three files were fetched back from the branch. The dedicated shared-AI and PostgreSQL workflows now have successful exact-head PR runs; no push to legacy branch refs was needed.
+
+### Verification limits
+
+- These are isolated CI tests. They do not prove managed staging storage, real filesystem ACLs, production database durability, live Render networking, or hosted restart/restore.
+- The disposable SQL suite uses synthetic tenant/job identifiers and a temporary Postgres service; it does not verify Supabase production RLS configuration or the deployed Supabase project.
+- Shared AI tests use synthetic tokens and mocked provider/identity responses; no real Ollama, Supabase, or provider credential was used.
+- PR #120 remains open/draft/unmerged and stacked on PR #119. PRs #118–#121 have no human reviews. PR #97 remains an older draft/non-mergeable branch; PR #111 remains the shared-gateway feature stack. No merge or deployment.
+
+### Rollback
+
+On the isolated PR #120 branch only, revert Batch 173 commits in reverse order: `130aa58d` (strict warning test), `b8f7f26e` (strict Shared AI workflow), `952dbbfd` (PR-filter test literal correction), `6fcb2f14` (PR-filter guard), `7a7012b7` (user-job PR filter), `46599c0b` (shared-AI PR filter). This leaves the earlier Batch 172 action-version migration and PR #120 Starlette work intact. No production rollback.
+
+### Next exact action
+
+Update the PR #120 runbook/description with final Batch 173 evidence, rerun the documentation-triggered exact-head CI, then synchronize the Notion roadmap, build log and editable planner. After that, await human review of PRs #119/#120/#121 and continue owner-authorized read-only staging ACL/mount/backup/restore acceptance. Keep research-run write-back disabled and Production HOLD.
