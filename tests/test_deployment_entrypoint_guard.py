@@ -103,15 +103,15 @@ def test_feature_workflow_pr_filters_include_current_isolated_stack_only():
     user_jobs = _read(".github/workflows/user-job-database-integration.yml")
 
     assert (
-        "pull_request:\\n    branches:\\n      - main\\n"
+        "pull_request:\n    branches:\n      - main\n"
         "      - feat/pydantic-v2-api-contracts-20261128"
     ) in shared_ai
     assert (
-        "push:\\n    branches:\\n      - main\\n"
-        "      - feat/shared-ai-gateway\\n"
+        "push:\n    branches:\n      - main\n"
+        "      - feat/shared-ai-gateway\n"
         "      - feat/shared-ai-gateway-clean"
     ) in shared_ai
     assert (
-        "pull_request:\\n    branches: [ main, feat/pydantic-v2-api-contracts-20261128 ]"
+        "pull_request:\n    branches: [ main, feat/pydantic-v2-api-contracts-20261128 ]"
     ) in user_jobs
-    assert "push:\\n    branches: [ main ]" in user_jobs
+    assert "push:\n    branches: [ main ]" in user_jobs
