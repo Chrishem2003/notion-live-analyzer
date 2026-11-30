@@ -54,3 +54,46 @@ def test_api_image_uses_the_guarded_research_run_startup_script():
         r'- key: RESEARCH_RUN_ALLOW_EPHEMERAL_LEDGER\s+value: "false"',
         manifest,
     )
+
+
+def test_remaining_feature_workflows_use_node24_actions():
+    workflow_paths = (
+        ".github/workflows/shared-ai-security.yml",
+        ".github/workflows/user-job-database-integration.yml",
+    )
+
+    for workflow_path in workflow_paths:
+        workflow = _read(workflow_path)
+        action_refs = re.findall(
+            r"uses:\\s*actions/(checkout|setup-python)@([^\\s]+)",
+            workflow,
+        )
+
+        assert action_refs, workflow_path
+        assert all(version == "v7" for _action, version in action_refs), (
+            workflow_path,
+            action_refs,
+        )
+        assert "actions/checkout@v4" not in workflow
+        assert "actions/setup-python@v5" not in workflow
+
+
+def test_shared_ai_security_workflow_keeps_gateway_disabled_and_ci_secret_synthetic():
+    workflow = _read(".github/workflows/shared-ai-security.yml")
+
+    assert 'CHAT_TOKEN_SECRET: ci-only-not-a-production-secret' in workflow
+    assert 'SHARED_AI_GATEWAY_ENABLED: "false"' in workflow
+    assert "permissions:\\n  contents: read" in workflow
+    assert "tests/test_ollama_gateway_auth.py" in workflow
+
+
+def test_user_job_database_workflow_uses_disposable_postgres_service():
+    workflow = _read(".github/workflows/user-job-database-integration.yml")
+
+    assert "image: postgres:16" in workflow
+    assert "POSTGRES_DB: app_test" in workflow
+    assert "PGDATABASE: app_test" in workflow
+    assert "POSTGRES_PASSWORD: test-only-password" in workflow
+    assert "PGPASSWORD: test-only-password" in workflow
+    assert "tests/sql/user_job_migrations.integration.sql" in workflow
+    assert "20261025115631_platform_durable_job_queue.sql" in workflow
