@@ -115,3 +115,10 @@ def test_feature_workflow_pr_filters_include_current_isolated_stack_only():
         "pull_request:\n    branches: [ main, feat/pydantic-v2-api-contracts-20261128 ]"
     ) in user_jobs
     assert "push:\n    branches: [ main ]" in user_jobs
+
+def test_shared_ai_security_workflow_uses_test_dependencies_and_strict_warning_gates():
+    workflow = _read(".github/workflows/shared-ai-security.yml")
+
+    assert "requirements-api-test.txt numpy pandas" in workflow
+    assert "-W error::pydantic.warnings.PydanticDeprecatedSince20" in workflow
+    assert "-W error::starlette.exceptions.StarletteDeprecationWarning" in workflow
