@@ -641,3 +641,48 @@ On the isolated PR #120 branch only, revert Batch 173 commits in reverse order: 
 ### Next exact action
 
 Update the PR #120 runbook/description with final Batch 173 evidence, rerun the documentation-triggered exact-head CI, then synchronize the Notion roadmap, build log and editable planner. After that, await human review of PRs #119/#120/#121 and continue owner-authorized read-only staging ACL/mount/backup/restore acceptance. Keep research-run write-back disabled and Production HOLD.
+
+## Batch 174 — durable queue RLS, table grants, sequence grants, and RPC search-path acceptance (2026-11-30)
+
+**Status: exact-head disposable PostgreSQL integration passed. Test-only change; no migration or production database modification.**
+
+### Read-first finding
+
+The three existing migrations explicitly enable RLS on `platform_jobs`, `platform_job_events`, and `user_job_quota_reservations`; revoke direct table access from `anon`/`authenticated`; grant table and identity-sequence access to `service_role`; and define privileged RPCs with `SECURITY DEFINER SET search_path = ''`. The existing SQL integration test covered tenant isolation and RPC execution, but did not directly assert all of those catalog-level boundaries.
+
+### Implementation
+
+Extended `tests/sql/user_job_migrations.integration.sql` with read-only catalog assertions inside the existing disposable-test transaction:
+
+- RLS must be enabled on all three service-owned tables.
+- No RLS policies may expose those queue tables to client roles.
+- `anon` and `authenticated` must have no SELECT/INSERT/UPDATE/DELETE table privileges.
+- `service_role` must have the required four table privileges.
+- Identity sequences for platform-job events and user-job quota reservations must remain inaccessible to client roles and accessible to `service_role`.
+- All five privileged RPCs—claim, finish, fail, reserve quota, and cancel—must be SECURITY DEFINER, pin an empty `search_path`, deny EXECUTE to `anon`/`authenticated`, and allow EXECUTE to `service_role`.
+
+No SQL migration was edited. The new checks only inspect the schema and privilege catalog created in the ephemeral test database.
+
+### Functional verification
+
+- Exact-head PostgreSQL integration [46423086379](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46423086379) completed successfully.
+- The job applied all three existing migrations, executed the expanded SQL integration script, completed the existing tenant/idempotency/quota/cancellation/late-completion/RPC checks, and accepted exactly 3 of 12 concurrent quota reservations.
+- The PostgreSQL 16 service container and temporary Docker network were stopped/removed successfully.
+- The Shared AI security workflow [46422926110](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422926110) also passed on the immediately preceding code head; Batch 174 changes only the SQL integration test.
+
+### Changed file and read-back
+
+- `tests/sql/user_job_migrations.integration.sql` — final blob `e26650f84343604652291ab491b5ed5f63def9db`
+- Exact tested head: `534cbae4b676946dccec704f486a361f008c237a`
+
+The SQL file was fetched back from the branch and its RLS, table privilege, sequence privilege, and search-path assertions were confirmed present.
+
+### Limits and rollback
+
+This proves the declared migrations' grants and RLS metadata on a fresh disposable PostgreSQL 16 instance. It does not prove the managed Supabase project's deployed schema, real project-level RLS configuration, storage policies, production role grants, or hosted backup/restore. No real tenant data, Supabase credentials, research records, or deployed database was used.
+
+Rollback is one isolated test-only commit: revert `534cbae4` on PR #120. No production rollback.
+
+### Next exact action
+
+Update PR #120 and the Notion roadmap/build log/planner with the final Batch 174 evidence and rerun documentation-triggered CI. Keep PR #120 draft/open/unmerged pending human review. Continue owner-authorized read-only staging ACL/mount/backup/restore acceptance; do not enable research-run write-back.
