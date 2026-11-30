@@ -14,7 +14,77 @@ declare
     changed boolean;
     payload_json jsonb := '{"prompt":"integration test"}'::jsonb;
     result text;
+    table_name text;
+    table_ref text;
+    role_name text;
 begin
+    -- Verify service-only RLS and grants on every durable queue table.
+    foreach table_name in array array[
+        'platform_jobs',
+        'platform_job_events',
+        'user_job_quota_reservations'
+    ] loop
+        table_ref := format('public.%I', table_name);
+
+        if not exists (
+            select 1
+              from pg_class c
+              join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public'
+               and c.relname = table_name
+               and c.relrowsecurity
+        ) then
+            raise exception 'row-level security is not enabled on %', table_ref;
+        end if;
+
+        if exists (
+            select 1
+              from pg_policies
+             where schemaname = 'public'
+               and tablename = table_name
+        ) then
+            raise exception 'unexpected client-facing RLS policy exists on %', table_ref;
+        end if;
+
+        foreach role_name in array array['anon', 'authenticated'] loop
+            if has_table_privilege(role_name, table_ref, 'SELECT')
+               or has_table_privilege(role_name, table_ref, 'INSERT')
+               or has_table_privilege(role_name, table_ref, 'UPDATE')
+               or has_table_privilege(role_name, table_ref, 'DELETE') then
+                raise exception 'client role % has direct table privileges on %', role_name, table_ref;
+            end if;
+        end loop;
+
+        if not (
+            has_table_privilege('service_role', table_ref, 'SELECT')
+            and has_table_privilege('service_role', table_ref, 'INSERT')
+            and has_table_privilege('service_role', table_ref, 'UPDATE')
+            and has_table_privilege('service_role', table_ref, 'DELETE')
+        ) then
+            raise exception 'service_role grants are incomplete on %', table_ref;
+        end if;
+    end loop;
+
+    -- Identity sequences remain service-only as well.
+    if has_sequence_privilege('anon', 'public.platform_job_events_event_id_seq', 'USAGE')
+       or has_sequence_privilege('anon', 'public.platform_job_events_event_id_seq', 'SELECT')
+       or has_sequence_privilege('authenticated', 'public.platform_job_events_event_id_seq', 'USAGE')
+       or has_sequence_privilege('authenticated', 'public.platform_job_events_event_id_seq', 'SELECT')
+       or has_sequence_privilege('anon', 'public.user_job_quota_reservations_reservation_id_seq', 'USAGE')
+       or has_sequence_privilege('anon', 'public.user_job_quota_reservations_reservation_id_seq', 'SELECT')
+       or has_sequence_privilege('authenticated', 'public.user_job_quota_reservations_reservation_id_seq', 'USAGE')
+       or has_sequence_privilege('authenticated', 'public.user_job_quota_reservations_reservation_id_seq', 'SELECT') then
+        raise exception 'anon/authenticated must not access durable queue identity sequences';
+    end if;
+
+    if not (
+        has_sequence_privilege('service_role', 'public.platform_job_events_event_id_seq', 'USAGE')
+        and has_sequence_privilege('service_role', 'public.platform_job_events_event_id_seq', 'SELECT')
+        and has_sequence_privilege('service_role', 'public.user_job_quota_reservations_reservation_id_seq', 'USAGE')
+        and has_sequence_privilege('service_role', 'public.user_job_quota_reservations_reservation_id_seq', 'SELECT')
+    ) then
+        raise exception 'service_role identity sequence grants are incomplete';
+    end if;
     if public.reserve_user_job_quota(user_a, 'key-1', 2, 3600) is not true then
         raise exception 'first quota reservation should succeed';
     end if;
