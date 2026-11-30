@@ -17,6 +17,7 @@ declare
     table_name text;
     table_ref text;
     role_name text;
+    function_signature text;
 begin
     -- Verify service-only RLS and grants on every durable queue table.
     foreach table_name in array array[
@@ -85,6 +86,34 @@ begin
     ) then
         raise exception 'service_role identity sequence grants are incomplete';
     end if;
+    -- Security-definer RPCs must pin an empty search_path and remain service-role only.
+    foreach function_signature in array array[
+        'public.claim_platform_job(integer)',
+        'public.finish_platform_job(uuid,jsonb)',
+        'public.fail_platform_job(uuid,text,integer)',
+        'public.reserve_user_job_quota(uuid,text,integer,integer)',
+        'public.cancel_user_platform_job(uuid,uuid)'
+    ] loop
+        if not exists (
+            select 1
+              from pg_proc p
+             where p.oid = to_regprocedure(function_signature)
+               and p.prosecdef
+               and coalesce(p.proconfig, array[]::text[]) @> array['search_path=""']
+        ) then
+            raise exception 'function % must be SECURITY DEFINER with an empty search_path', function_signature;
+        end if;
+
+        if has_function_privilege('anon', function_signature, 'EXECUTE')
+           or has_function_privilege('authenticated', function_signature, 'EXECUTE') then
+            raise exception 'client role must not execute privileged function %', function_signature;
+        end if;
+
+        if not has_function_privilege('service_role', function_signature, 'EXECUTE') then
+            raise exception 'service_role cannot execute privileged function %', function_signature;
+        end if;
+    end loop;
+
     if public.reserve_user_job_quota(user_a, 'key-1', 2, 3600) is not true then
         raise exception 'first quota reservation should succeed';
     end if;
