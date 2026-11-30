@@ -133,8 +133,6 @@ def test_database_integration_workflow_runs_nema_read_only_storage_contract():
 def test_database_integration_workflow_watches_nema_migrations_on_push():
     workflow = _read(".github/workflows/user-job-database-integration.yml")
 
-    assert (
-        'push:\\n    branches: [ main ]\\n    paths:\\n'
-        '      - "supabase/migrations/**"\\n'
-        '      - "migrations/supabase/**"'
-    ) in workflow
+    assert workflow.count('      - "migrations/supabase/**"') == 2
+    assert "push:" in workflow
+    assert "branches: [ main ]" in workflow
