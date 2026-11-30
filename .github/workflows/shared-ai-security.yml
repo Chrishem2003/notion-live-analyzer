@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/pydantic-v2-api-contracts-20261128
   push:
     branches:
       - main
