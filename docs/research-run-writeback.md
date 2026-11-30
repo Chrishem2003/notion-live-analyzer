@@ -530,3 +530,58 @@ Close PR #120 or revert the workflow-only commit on its isolated branch. No prod
 ### Next exact action
 
 Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic v2, Starlette/httpx2 compatibility, and Node 24 workflow changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD.
+
+## Batch 172 — Node 24 migration for remaining feature-branch workflows (2026-11-30)
+
+**Status: workflow configuration and regression guard implemented; exact-head PR/push CI passed. The two migrated workflows were not themselves executed on this branch because their current event filters do not include this stacked branch. No merge or deployment.**
+
+### Read-first finding
+
+The latest roadmap, build log and editable planner identified two remaining feature-branch workflow files still using Node 20-era actions:
+
+- `.github/workflows/shared-ai-security.yml`
+- `.github/workflows/user-job-database-integration.yml`
+
+Both were present on the existing PR #120 feature branch. Their current branch/event filters are intentionally narrow: shared AI security listens for PRs to `main` and pushes to `main`, `feat/shared-ai-gateway`, and `feat/shared-ai-gateway-clean`; user-job database integration listens for PRs/pushes to `main` with migration/SQL/workflow path filters. The two existing shared-AI branch refs were found, but their deployment/protection status was not established. They were not modified.
+
+### Implementation
+
+- Updated `actions/checkout@v4` to `actions/checkout@v7` and `actions/setup-python@v5` to `actions/setup-python@v7` in `shared-ai-security.yml`.
+- Updated `actions/checkout@v4` to `actions/checkout@v7` in `user-job-database-integration.yml` (the workflow has no setup-python step).
+- Preserved both workflows' existing triggers, path filters, concurrency, and `contents: read` permissions.
+- Preserved the shared-AI CI-only token marker and `SHARED_AI_GATEWAY_ENABLED: "false"`; no real credential was introduced.
+- Preserved the PostgreSQL 16 disposable `app_test` service and its synthetic test-only password; no managed database is targeted.
+- Added three regression tests to `tests/test_deployment_entrypoint_guard.py`: all checkout/setup-python action refs in the two files must be v7; shared-AI gateway must remain disabled with a synthetic CI secret and read-only permissions; user-job integration must remain bound to the disposable Postgres test database and existing SQL integration fixture.
+- Reused the existing preflight workflow invocation of `tests/test_deployment_entrypoint_guard.py`; no new workflow trigger or deployment behavior was introduced.
+
+### Functional verification
+
+- Exact-head PR CI [46421241047](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46421241047): `api-auth-contract` passed 97 tests; `preflight-safety` passed 50 tests; both compile steps passed.
+- Exact-head push CI [46421229083](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46421229083): `api-auth-contract` passed 97 tests; `preflight-safety` passed 50 tests; both compile steps passed.
+- Job records and raw logs were inspected. The API job ran with Pydantic and Starlette deprecation categories treated as errors; no such warning was emitted. The preflight log shows 50 passing test progress dots and successful compile.
+- The static regression tests executed in both preflight jobs and passed. These tests validate action references and safe workflow configuration; they do not execute the two migrated workflows' own jobs.
+
+### Changed files and exact read-back
+
+- `.github/workflows/shared-ai-security.yml` — blob `c1989617630f55ac218b30d0f2cfff7c36fab72e`
+- `.github/workflows/user-job-database-integration.yml` — blob `615d1dbfb96ea062ec84658a5e365b5bf4ae548b`
+- `tests/test_deployment_entrypoint_guard.py` — final blob `5d1b5398101252d1dfb9d7a7d9140cf858707c49`
+- PR #120 implementation head before this runbook append: `278081a085d0749d6b1d16abafa14c07052d6382`
+- Compare against PR #120 base `81c2e7d2`: 8 commits ahead, 0 behind; only the two workflow files and the existing deployment guard test were added for this batch (the comparison also includes prior PR #120 changes).
+
+All three files were fetched back from the updated PR #120 branch. PR #120 remains draft/open/unmerged and stacked on PR #119; no human review is recorded.
+
+### Explicit verification limits and blockers
+
+- The dedicated `shared-ai-security.yml` and `user-job-database-integration.yml` workflows returned no runs for this PR branch because their own branch/event filters do not match it. The successful 97/50 test suites verify the new static regression guard, not those two workflow jobs end-to-end.
+- The existing `feat/shared-ai-gateway` and `feat/shared-ai-gateway-clean` branch refs exist, but their protection and deployment impact were not verified; no push was made to them.
+- Actual staging runtime identity/ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- PRs #118–#121 remain draft/open/unmerged with no human reviews. No production deployment or research-run write-back occurred.
+
+### Rollback
+
+On the isolated PR #120 head branch only, revert the Batch 172 commits in reverse order: `278081a0` (guard correction), `a769aead` (three static tests), `87ec6876` (user-job workflow), then `28db131e` (shared-AI workflow). This leaves the pre-existing PR #120 Starlette changes intact. No production rollback is required.
+
+### Next exact action
+
+Obtain owner/reviewer approval for PRs #119/#120 and #121. Separately verify protection and deployment status for the existing legacy feature branches before selecting a safe way to execute the two migrated workflows on their intended refs. Continue owner-authorized read-only staging inspection and synthetic-only recovery acceptance; keep research-run write-back disabled and Production HOLD.
