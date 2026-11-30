@@ -5,6 +5,7 @@ on:
     branches: [ main, feat/pydantic-v2-api-contracts-20261128 ]
     paths:
       - "supabase/migrations/**"
+      - "migrations/supabase/**"
       - "tests/sql/**"
       - ".github/workflows/user-job-database-integration.yml"
   push:
@@ -60,6 +61,10 @@ jobs:
           create role service_role nologin bypassrls;
           create extension if not exists pgcrypto;
           SQL
+      - name: Apply NEMA read-only storage migration to disposable database
+        run: psql -v ON_ERROR_STOP=1 -f migrations/supabase/001_nema_case_storage_readonly.sql
+      - name: Verify NEMA read-only grants and append-only audit
+        run: psql -v ON_ERROR_STOP=1 -f tests/sql/nema_case_storage.integration.sql
       - name: Apply durable queue migration to disposable database
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025115631_platform_durable_job_queue.sql
       - name: Apply quota and cancellation migrations to disposable database
