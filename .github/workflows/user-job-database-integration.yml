@@ -2,7 +2,7 @@ name: User job database integration
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, feat/pydantic-v2-api-contracts-20261128 ]
     paths:
       - "supabase/migrations/**"
       - "tests/sql/**"
