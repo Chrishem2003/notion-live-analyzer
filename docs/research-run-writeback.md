@@ -686,3 +686,76 @@ Rollback is one isolated test-only commit: revert `534cbae4` on PR #120. No prod
 ### Next exact action
 
 Update PR #120 and the Notion roadmap/build log/planner with the final Batch 174 evidence and rerun documentation-triggered CI. Keep PR #120 draft/open/unmerged pending human review. Continue owner-authorized read-only staging ACL/mount/backup/restore acceptance; do not enable research-run write-back.
+
+## Batch 175 — NEMA read-only case storage integration in disposable PostgreSQL (2026-11-30)
+
+**Status: exact-head CI passed. Test-only integration; no live Supabase migration or data change.**
+
+### Read-first finding
+
+The connected Supabase project has existing `nema_cases` and `nema_case_audit` tables with RLS enabled and no client-facing policies reported by the security advisor. The repository's NEMA read-only migration was found at `migrations/supabase/001_nema_case_storage_readonly.sql` (blob `b263a1bd0fcc74352fa934e6066021521eb4dfee`). It grants `service_role` SELECT only, denies direct client grants, and installs UPDATE/DELETE rejection triggers on the audit table.
+
+### Implementation
+
+- Added `tests/sql/nema_case_storage.integration.sql` to assert RLS enabled/no policies, anon/authenticated no table privileges, service_role SELECT-only grants, and presence of both append-only audit triggers.
+- The SQL test inserts two synthetic-only rows in the disposable database and proves UPDATE and DELETE each raise `NEMA case audit events are append-only`; the enclosing transaction is rolled back.
+- Extended `user-job-database-integration.yml` to apply the NEMA read-only migration before the platform queue migrations, execute the new SQL test, and watch `migrations/supabase/**` in both pull-request and main-push path filters.
+- Added a static guard verifying the workflow wires the NEMA migration/test and watches the migration path in both event filters.
+
+### Functional verification
+
+Exact PR head `b2dcb4c401c1ea24d61c6e4996619dc576ea4f85`:
+- [Disposable PostgreSQL integration 46424380984](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424380984): NEMA migration applied; NEMA read-only grants and append-only audit assertions passed; platform queue/quota/cancellation migrations and integration assertions passed; exactly 3 of 12 concurrent quota reservations accepted; PostgreSQL container and network removed.
+- [Research-run PR CI 46424381118](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424381118): API 97 passed, preflight 54 passed, compilation passed.
+- [Shared AI security 46424381022](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424381022): 38 tests passed with httpx2 and strict Pydantic/Starlette warning filters; no matching warnings in raw logs.
+- Job records and raw logs were inspected. The new SQL test ran successfully in the disposable Postgres job; the test uses only synthetic identifiers and rolls back its rows.
+
+### Changed files and read-back
+
+- New `tests/sql/nema_case_storage.integration.sql` — blob `585cd16cdcc66d3da2913108064c0da854ede7ab`
+- `.github/workflows/user-job-database-integration.yml` — blob `c05096b031b9dc81b5e2fa1f65e75645f0c43061`
+- `tests/test_deployment_entrypoint_guard.py` — blob `8a2a9bde464a5314f97d520969791a949d809c24`
+- Existing migration `migrations/supabase/001_nema_case_storage_readonly.sql` — blob `b263a1bd0fcc74352fa934e6066021521eb4dfee`
+- Exact tested head: `b2dcb4c401c1ea24d61c6e4996619dc576ea4f85`
+
+All changed files were fetched back from the branch.
+
+### Rollback
+
+Batch 175 is isolated to PR #120: revert in reverse order `b2dcb4c4` (static guard correction), `c6f09d66` (main push path filter), `1f3a87df` (workflow wiring), `eda16d13` (new SQL test file). No Supabase migration was applied; no production rollback.
+
+---
+
+## Batch 176 — read-only Supabase and Render staging inventory (2026-11-30)
+
+**Status: read-only inspection complete; no settings, credentials, branches, services, deployments, or data changed.**
+
+### Supabase — project `Chrishem Project`
+
+- Project ref `tymqdhwomggtnsjskxuk`; project status `ACTIVE_HEALTHY`; PostgreSQL 17.11; region `eu-west-1`.
+- Branch listing returned one `main` branch record with status `MIGRATIONS_FAILED` and preview project status `ACTIVE_HEALTHY` (created 2026-11-04). Its relationship to the live default database is not established; do not apply migrations to it automatically.
+- Migration history lists seven applied migrations through `20261025122204_platform_job_content_retention`. It does not list `20261025162000_user_job_quota_reservations` or `20261025170000_user_scoped_job_cancellation`, although both passed in disposable PostgreSQL CI. The history also lists `20261022182428_harden_nema_audit_trigger_search_path`; no matching source file was found in the inspected PR #111 tree, so migration provenance/source drift remains unresolved.
+- Public table metadata returned zero rows for `nema_cases`, `nema_case_audit`, `platform_jobs`, `platform_job_events`, and `ev_workspace_snapshots`; all five reported RLS enabled. The separate `ev_workspace_snapshots` table was left untouched.
+- Security advisor: four INFO findings for RLS enabled/no policy on NEMA and platform queue tables; one WARN finding that leaked-password protection is disabled. Health advisor returned no findings.
+- A combined read-only role-grant and historical Postgres-log query timed out. It was not retried; direct grants for NEMA tables and the cause of `MIGRATIONS_FAILED` remain unverified. No project data or credentials were read or changed.
+
+### Render — Chris's workspace
+
+- `notion-live-analyzer-staging` and `notion-live-analyzer-staging-api` are Free web services, both auto-deploying from `feat/shared-ai-gateway-rebase-oct25`. That branch is therefore treated as deployment-sensitive and was not pushed to.
+- Both staging services report `0.0.0.0/0` IP allowlist and empty `healthCheckPath`. These are owner-approved network/health configuration decisions; no changes were made.
+- Latest live staging deployment for both services is 2026-10-29 17:21 UTC, commit `2cff6aea7811a91e5fe478d16c992257e1afb94f` (“Add safe diagnostics for NEMA staging storage failures”). No newer deployment appeared in the returned deploy history.
+- No Render Postgres instances were found. One free Key Value service, `notion-live-analyzer-ai-rate-limit`, is available with `persistenceMode: off`; it is not durable storage.
+- A filtered search of staging API app logs for error-level messages containing “storage” from 2026-11-01 through 2026-11-30 returned no matches. This is not proof of storage durability or absence of other errors.
+- No environment variable values or credentials were read. The separate Executive Visuals staging project/services were not changed.
+
+### Owner decisions and blockers
+
+- Do not enable leaked-password protection, change IP allowlists/health checks, apply the two unapplied queue migrations, or repair the `MIGRATIONS_FAILED` branch without owner review.
+- No Render Postgres or durable persistent store exists in the returned workspace inventory. Provisioning a paid database/storage resource requires exact cost review and explicit approval.
+- The current queue CI proves migration behavior on disposable PostgreSQL only; it does not establish deployed Supabase grants, branch migration state, production durability, or hosted restore.
+- The RLS no-policy INFO findings may be intentional for service-only tables; direct live grants for NEMA could not be verified because the metadata query timed out.
+- Research-run write-back remains disabled. No production deployment or sensitive research publication occurred.
+
+### Next exact action
+
+Obtain owner approval for the Supabase migration drift/failed branch investigation and the leaked-password protection setting; obtain the approved Render ingress allowlist and health-check policy; and decide whether any durable storage can be provisioned within the approved $0 constraint. Until then, keep the staging auto-deploy branch untouched, do not apply the unapplied migrations, keep research-run write-back disabled, and Production HOLD.
