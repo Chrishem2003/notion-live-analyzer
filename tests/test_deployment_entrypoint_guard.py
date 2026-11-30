@@ -122,3 +122,10 @@ def test_shared_ai_security_workflow_uses_test_dependencies_and_strict_warning_g
     assert "requirements-api-test.txt numpy pandas" in workflow
     assert "-W error::pydantic.warnings.PydanticDeprecatedSince20" in workflow
     assert "-W error::starlette.exceptions.StarletteDeprecationWarning" in workflow
+
+def test_database_integration_workflow_runs_nema_read_only_storage_contract():
+    workflow = _read(".github/workflows/user-job-database-integration.yml")
+
+    assert "migrations/supabase/**" in workflow
+    assert "migrations/supabase/001_nema_case_storage_readonly.sql" in workflow
+    assert "tests/sql/nema_case_storage.integration.sql" in workflow
