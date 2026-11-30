@@ -47,7 +47,7 @@ jobs:
       PGDATABASE: app_test
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -73,7 +73,6 @@ jobs:
         run: |
           set -euo pipefail
           tenant="33333333-3333-4333-8333-333333333333"
-          psql -v ON_ERROR_STOP=1 -c "delete from public.user_job_quota_reservations where tenant_id = '$tenant'::uuid" >/dev/null
           pids=()
           for i in $(seq 1 12); do
             psql -v ON_ERROR_STOP=1 -Atqc "select public.reserve_user_job_quota('$tenant'::uuid, 'parallel-$i', 3, 3600)" > "$RUNNER_TEMP/quota-$i.out" &
