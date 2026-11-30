@@ -65,7 +65,7 @@ def test_remaining_feature_workflows_use_node24_actions():
     for workflow_path in workflow_paths:
         workflow = _read(workflow_path)
         action_refs = re.findall(
-            r"uses:\\s*actions/(checkout|setup-python)@([^\\s]+)",
+            r"uses:\s*actions/(checkout|setup-python)@([^\s]+)",
             workflow,
         )
 
@@ -83,7 +83,7 @@ def test_shared_ai_security_workflow_keeps_gateway_disabled_and_ci_secret_synthe
 
     assert 'CHAT_TOKEN_SECRET: ci-only-not-a-production-secret' in workflow
     assert 'SHARED_AI_GATEWAY_ENABLED: "false"' in workflow
-    assert "permissions:\\n  contents: read" in workflow
+    assert "permissions:\n  contents: read" in workflow
     assert "tests/test_ollama_gateway_auth.py" in workflow
 
 
