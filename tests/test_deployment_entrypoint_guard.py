@@ -129,3 +129,12 @@ def test_database_integration_workflow_runs_nema_read_only_storage_contract():
     assert "migrations/supabase/**" in workflow
     assert "migrations/supabase/001_nema_case_storage_readonly.sql" in workflow
     assert "tests/sql/nema_case_storage.integration.sql" in workflow
+
+def test_database_integration_workflow_watches_nema_migrations_on_push():
+    workflow = _read(".github/workflows/user-job-database-integration.yml")
+
+    assert (
+        'push:\\n    branches: [ main ]\\n    paths:\\n'
+        '      - "supabase/migrations/**"\\n'
+        '      - "migrations/supabase/**"'
+    ) in workflow
