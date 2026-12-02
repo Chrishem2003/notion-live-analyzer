@@ -10,7 +10,9 @@ declare
     job_done uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     job_retry uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     job_lease uuid := 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    job_lease_terminal uuid := 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     claimed public.platform_jobs;
+    event_count integer;
     changed boolean;
     payload_json jsonb := '{"prompt":"integration test"}'::jsonb;
     result text;
@@ -86,6 +88,33 @@ begin
     ) then
         raise exception 'service_role identity sequence grants are incomplete';
     end if;
+
+    -- The enqueue trigger function must use a pinned SECURITY DEFINER context,
+    -- while direct execution remains unavailable to client roles.
+    if not exists (
+        select 1
+          from pg_proc p
+         where p.oid = to_regprocedure('public.log_platform_job_queued()')
+           and p.prosecdef
+           and coalesce(p.proconfig, array[]::text[]) @> array['search_path=""']
+    ) then
+        raise exception 'enqueue audit trigger function must be SECURITY DEFINER with an empty search_path';
+    end if;
+    if has_function_privilege('anon', 'public.log_platform_job_queued()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.log_platform_job_queued()', 'EXECUTE') then
+        raise exception 'client roles must not directly execute the enqueue audit trigger function';
+    end if;
+    if not exists (
+        select 1
+          from pg_trigger t
+         where t.tgrelid = 'public.platform_jobs'::regclass
+           and t.tgname = 'platform_jobs_log_queued'
+           and not t.tgisinternal
+           and t.tgenabled <> 'D'
+    ) then
+        raise exception 'enqueue audit trigger is missing or disabled';
+    end if;
+
     -- Security-definer RPCs must pin an empty search_path and remain service-role only.
     foreach function_signature in array array[
         'public.claim_platform_job(integer)',
@@ -137,6 +166,14 @@ begin
         job_a, user_a::text, user_a::text, 'intelligence.solve', 'queued',
         payload_json, 'job-a', 'hash-a'
     );
+
+    -- The enqueue audit trigger records exactly one event for each inserted job.
+    select count(*) into event_count
+      from public.platform_job_events
+     where job_id = job_a and event_type = 'job_queued';
+    if event_count <> 1 then
+        raise exception 'enqueue audit trigger should write exactly one job_queued event, got %', event_count;
+    end if;
 
     result := public.cancel_user_platform_job(job_a, user_b);
     if result <> 'not_found' then
@@ -231,6 +268,37 @@ begin
     end if;
     if (select status from public.platform_jobs where job_id = job_lease) <> 'succeeded' then
         raise exception 'recovered job result did not persist';
+    end if;
+
+    -- A worker that expires on its final attempt becomes terminal exactly once.
+    insert into public.platform_jobs(
+        job_id, tenant_id, requested_by, job_type, status, payload,
+        idempotency_key, payload_hash, attempt_count, max_attempts, lease_expires_at
+    ) values (
+        job_lease_terminal, user_a::text, user_a::text, 'intelligence.solve', 'running',
+        payload_json, 'job-lease-terminal', 'hash-lease-terminal', 3, 3, now() - interval '1 minute'
+    );
+    perform public.claim_platform_job(30);
+    if (select status from public.platform_jobs where job_id = job_lease_terminal) <> 'failed' then
+        raise exception 'expired final-attempt lease must become terminal failed';
+    end if;
+    if (select error_code from public.platform_jobs where job_id = job_lease_terminal) <> 'worker_lease_expired' then
+        raise exception 'expired final-attempt lease error marker is missing';
+    end if;
+    select count(*) into event_count
+      from public.platform_job_events
+     where job_id = job_lease_terminal and event_type = 'job_failed';
+    if event_count <> 1 then
+        raise exception 'terminal lease expiry should emit one job_failed event, got %', event_count;
+    end if;
+
+    -- A repeated claim must not duplicate the terminal lease-failure event.
+    perform public.claim_platform_job(30);
+    select count(*) into event_count
+      from public.platform_job_events
+     where job_id = job_lease_terminal and event_type = 'job_failed';
+    if event_count <> 1 then
+        raise exception 'repeated lease recovery duplicated terminal failure event, got %', event_count;
     end if;
 
     if has_function_privilege('anon', 'public.cancel_user_platform_job(uuid,uuid)', 'EXECUTE') then

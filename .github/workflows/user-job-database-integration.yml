@@ -68,6 +68,14 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f tests/sql/nema_case_storage.integration.sql
       - name: Apply durable queue migration to disposable database
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025115631_platform_durable_job_queue.sql
+      - name: Apply expired lease recovery migration to disposable database
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025120000_recover_expired_platform_job_leases.sql
+      - name: Apply expired failure-event deduplication migration to disposable database
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025120018_deduplicate_expired_job_failure_events.sql
+      - name: Apply enqueue audit migration to disposable database
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025120240_audit_platform_job_enqueue.sql
+      # The content-retention migration requires pg_cron and is not covered by this
+      # vanilla postgres:16 job. Keep its runtime acceptance as a separate gate.
       - name: Apply quota and cancellation migrations to disposable database
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261025162000_user_job_quota_reservations.sql
