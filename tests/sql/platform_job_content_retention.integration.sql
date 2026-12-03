@@ -38,8 +38,15 @@ begin
     end if;
     if has_function_privilege('anon', retention_function, 'EXECUTE')
        or has_function_privilege('authenticated', retention_function, 'EXECUTE')
-       or has_function_privilege('public', retention_function, 'EXECUTE') then
-        raise exception 'client/public roles must not execute retention function';
+       or exists (
+            select 1
+              from pg_proc p,
+                   lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+             where p.oid = retention_function
+               and a.grantee = 0
+               and a.privilege_type = 'EXECUTE'
+       ) then
+        raise exception 'client/PUBLIC roles must not execute retention function';
     end if;
     if not has_function_privilege('service_role', retention_function, 'EXECUTE') then
         raise exception 'service_role must execute retention function';
