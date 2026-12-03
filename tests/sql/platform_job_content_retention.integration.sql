@@ -14,7 +14,37 @@ declare
     redacted_count bigint;
     event_count integer;
     schedule_count integer;
+    retention_function oid;
+    retention_is_security_definer boolean;
+    retention_config text[];
 begin
+    -- The retention RPC must be SECURITY DEFINER and executable only by service_role.
+    select p.oid, p.prosecdef, p.proconfig
+      into retention_function, retention_is_security_definer, retention_config
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname = 'redact_expired_platform_job_content'
+       and pg_get_function_identity_arguments(p.oid) = '';
+
+    if retention_function is null then
+        raise exception 'retention function is missing';
+    end if;
+    if retention_is_security_definer is distinct from true then
+        raise exception 'retention function must be SECURITY DEFINER';
+    end if;
+    if not coalesce(array_to_string(retention_config, ',') like '%search_path=%', false) then
+        raise exception 'retention function must pin its search_path';
+    end if;
+    if has_function_privilege('anon', retention_function, 'EXECUTE')
+       or has_function_privilege('authenticated', retention_function, 'EXECUTE')
+       or has_function_privilege('public', retention_function, 'EXECUTE') then
+        raise exception 'client/public roles must not execute retention function';
+    end if;
+    if not has_function_privilege('service_role', retention_function, 'EXECUTE') then
+        raise exception 'service_role must execute retention function';
+    end if;
+
     -- The migration must register one active daily cron job in this database.
     select count(*) into schedule_count
       from cron.job
