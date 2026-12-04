@@ -33,8 +33,8 @@ begin
     if retention_is_security_definer is distinct from true then
         raise exception 'retention function must be SECURITY DEFINER';
     end if;
-    if not coalesce(array_to_string(retention_config, ',') like '%search_path=%', false) then
-        raise exception 'retention function must pin its search_path';
+    if not coalesce('search_path=pg_catalog, public' = any(retention_config), false) then
+        raise exception 'retention function must use the reviewed search_path: pg_catalog, public';
     end if;
     if has_function_privilege('anon', retention_function, 'EXECUTE')
        or has_function_privilege('authenticated', retention_function, 'EXECUTE')
