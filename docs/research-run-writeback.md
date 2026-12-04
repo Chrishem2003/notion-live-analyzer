@@ -428,3 +428,334 @@ Close PR #119, or revert the Pydantic migration commits on its isolated branch i
 ### Next exact action
 
 Obtain human review of PR #119, then integrate it into PR #118 only after approval and rerun the strict-warning API and preflight suites at the resulting PR #118 head. Keep research-run write-back disabled and Production HOLD.
+
+
+## Batch 169 — Starlette TestClient and HTTP 422 deprecation cleanup (2026-11-29)
+
+**Status: implementation and exact-head push/pull-request CI passed on an isolated stacked PR; not merged or deployed.**
+
+### Read-first finding
+
+Read the current roadmap, engineering build log, editable planner, PRs #118/#119, and the exact PR #119 API job log. Batch 168's successful API contract run still emitted two Starlette compatibility warnings:
+
+- Starlette 1.10.0 fell back to plain `httpx` for `starlette.testclient.TestClient`, warning that `httpx2` should be installed.
+- Two research-run error paths referenced deprecated `status.HTTP_422_UNPROCESSABLE_ENTITY`; Starlette directs callers to `HTTP_422_UNPROCESSABLE_CONTENT` (both retain HTTP status 422).
+
+Official reference: [Starlette TestClient](https://www.starlette.io/testclient/) documents that TestClient uses `httpx2` and that plain `httpx` is deprecated. [Starlette status constants](https://github.com/Kludex/starlette/blob/main/starlette/status.py) defines `HTTP_422_UNPROCESSABLE_CONTENT = 422` and marks the old alias deprecated.
+
+### Implementation
+
+- Added test-only `requirements-api-test.txt`, including the existing API runtime requirements, pytest, and `httpx2>=2.0,<3`. The production `requirements-api.txt` was not changed; application outbound `httpx` remains available at runtime.
+- Changed the API contract workflow to install the test-only requirements file.
+- Added `-W error::starlette.exceptions.StarletteDeprecationWarning` beside the existing Pydantic v2 warning-as-error filter.
+- Added `tests/test_starlette_testclient_compat.py`, a functional local FastAPI route test asserting that TestClient returns an `httpx2.Response` with the expected 200 JSON response.
+- Replaced both deprecated `HTTP_422_UNPROCESSABLE_ENTITY` references in `api_server.py` with `HTTP_422_UNPROCESSABLE_CONTENT`; existing API contract tests exercise the 422 error paths and preserve the numeric status.
+- Added the new test/dependency paths and the stacked branch to the focused workflow filters.
+
+### Functional verification
+
+- Exact-head PR CI [46263818299](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46263818299): `api-auth-contract` and `preflight-safety` jobs completed successfully; the API suite executed 97 tests and preflight executed 47 tests; both compile steps passed.
+- Exact-head push CI [46263793054](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46263793054): both jobs completed successfully with the same 97 API and 47 preflight tests; both compile steps passed.
+- Both API runs installed `httpx2 2.16.2` and ran Pydantic and Starlette deprecation categories as errors. The API test logs contain no Starlette deprecation warning, no Pydantic v2 deprecation warning, and no use of the old HTTP 422 alias in the executed output. The compatibility test confirms the actual TestClient response is an `httpx2.Response`.
+- The workflow still emits a GitHub Actions Node.js 20 deprecation warning from `actions/checkout@v4` and `actions/setup-python@v5`; this is runner/action maintenance debt, not an application warning. It remains separate from this batch.
+
+### Changed files and final source read-back
+
+- `api_server.py` — blob `2c1f50a9051381178a00ecb3d23658de60105073`
+- `.github/workflows/research-run-preflight-safety.yml` — blob `5ba79b053425452bd5ba92d7ddbeb7d5651e3358`
+- `requirements-api-test.txt` — blob `3f229c893aa20c40b63f172b7fcf8adcc564baf0`
+- `tests/test_starlette_testclient_compat.py` — blob `9525bd92d32e68bbaab9aca143ef11e4031890df`
+
+All four files were fetched back at the exact tested head before this documentation append. The runbook append is being recorded on the same isolated branch; no runtime dependency or production image changed.
+
+### Scope, blockers and residual risks
+
+- PR #120 is draft/open/unmerged and stacks on PR #119's isolated branch. PR #119 itself remains draft/open/unmerged and has no human review; PR #118 remains the underlying safety PR. No PR merge or staging deployment occurred.
+- The status-code change preserves numeric HTTP 422, but deployed FastAPI/Starlette behavior remains unverified until an approved staging deployment and runtime acceptance.
+- The test-only `httpx2` dependency does not prove every downstream consumer or mocking library is compatible with the new response class; current contract tests and the focused response-type test pass.
+- Actual managed-host ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- No research data, credentials, secrets, Notion/Supabase records, production requirements, Render settings, or deployments changed. Research-run write-back remains disabled; Production HOLD.
+
+### Rollback
+
+Close PR #120 or revert its single implementation commit on the isolated branch. The production API dependency file is unchanged, so no production rollback is required. If the status-code alias must be restored for diagnosis, do so only on the isolated branch and remove the strict Starlette warning gate in the same reviewed change.
+
+### Next exact action
+
+Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic and Starlette test-compatibility changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD until owner-approved Host/proxy topology and staging runtime acceptance are complete.
+
+
+## Batch 170 — GitHub Actions Node 24 runtime compatibility (2026-11-29)
+
+**Status: implementation and exact-head push/pull-request CI passed; isolated workflow-only change; not merged or deployed.**
+
+### Read-first finding
+
+After Batch 169 passed, its workflow logs still emitted GitHub's Node.js 20 action deprecation warning for `actions/checkout@v4` and `actions/setup-python@v5`. The Python tests were passing, but the workflow still depended on deprecated action runtimes.
+
+Official release documentation confirms that checkout v7 and setup-python v7 run on Node 24. The workflow uses only `push` and `pull_request` triggers (not `pull_request_target` or `workflow_run`), so checkout's additional unsafe-fork safeguards do not change this workflow's event model. The hosted Ubuntu runner supports the Node 24 action runtime.
+
+References: [actions/checkout releases](https://github.com/actions/checkout/releases) and [actions/setup-python releases](https://github.com/actions/setup-python/releases).
+
+### Implementation
+
+- Updated both `actions/checkout@v4` references to `actions/checkout@v7`.
+- Updated both `actions/setup-python@v5` references to `actions/setup-python@v7`.
+- No Python version, dependency, test command, permissions, trigger, or application source changed in this batch.
+
+### Functional verification
+
+- Exact-head PR CI [46264157999](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46264157999): API-auth-contract and preflight-safety jobs passed; API suite executed 97 tests, preflight suite 47 tests; both compile steps passed.
+- Exact-head push CI [46264152988](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46264152988): both jobs passed with the same 97 API and 47 preflight tests; both compile steps passed.
+- Raw job logs show no Node.js 20 action deprecation warning, no Starlette deprecation warning, and no Pydantic v2 deprecation warning. The test suite remains strict for both Pydantic and Starlette deprecation categories.
+
+### Changed file and read-back
+
+- `.github/workflows/research-run-preflight-safety.yml` — blob `e6e118a21aec2e104cf4011fa988e210df53aba7`
+- Exact tested head: `c77e9129ec769f54103a746f2d36d9bfbbcd52e2`
+
+The workflow file was fetched back from the exact tested head; both checkout references and both setup-python references are v7, with no v4/v5 references remaining.
+
+### Blockers and residual risks
+
+- PR #120 remains draft/open/unmerged and is stacked on PR #119; PR #119 remains draft/open/unmerged on PR #118. No human review has been submitted on PRs #118, #119, or #120. No merge or deployment occurred.
+- The action runtime update only affects this focused workflow; other repository workflows may still use Node 20 actions and require a separate inventory.
+- Actual managed-host ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- No research data, credentials, secrets, Notion/Supabase records, production dependencies, Render settings, or deployments changed. Research-run write-back remains disabled; Production HOLD.
+
+### Rollback
+
+Close PR #120 or revert the workflow-only commit on its isolated branch. No production rollback is required.
+
+### Next exact action
+
+Obtain human review of the stacked PRs #119 and #120; after approval, integrate the Pydantic v2, Starlette/httpx2 compatibility, and Node 24 workflow changes into PR #118 and rerun exact-head strict-warning API/preflight CI. Keep research-run write-back disabled and Production HOLD.
+
+## Batch 172 — Node 24 migration for remaining feature-branch workflows (2026-11-30)
+
+**Status: workflow configuration and regression guard implemented; exact-head PR/push CI passed. The two migrated workflows were not themselves executed on this branch because their current event filters do not include this stacked branch. No merge or deployment.**
+
+### Read-first finding
+
+The latest roadmap, build log and editable planner identified two remaining feature-branch workflow files still using Node 20-era actions:
+
+- `.github/workflows/shared-ai-security.yml`
+- `.github/workflows/user-job-database-integration.yml`
+
+Both were present on the existing PR #120 feature branch. Their current branch/event filters are intentionally narrow: shared AI security listens for PRs to `main` and pushes to `main`, `feat/shared-ai-gateway`, and `feat/shared-ai-gateway-clean`; user-job database integration listens for PRs/pushes to `main` with migration/SQL/workflow path filters. The two existing shared-AI branch refs were found, but their deployment/protection status was not established. They were not modified.
+
+### Implementation
+
+- Updated `actions/checkout@v4` to `actions/checkout@v7` and `actions/setup-python@v5` to `actions/setup-python@v7` in `shared-ai-security.yml`.
+- Updated `actions/checkout@v4` to `actions/checkout@v7` in `user-job-database-integration.yml` (the workflow has no setup-python step).
+- Preserved both workflows' existing triggers, path filters, concurrency, and `contents: read` permissions.
+- Preserved the shared-AI CI-only token marker and `SHARED_AI_GATEWAY_ENABLED: "false"`; no real credential was introduced.
+- Preserved the PostgreSQL 16 disposable `app_test` service and its synthetic test-only password; no managed database is targeted.
+- Added three regression tests to `tests/test_deployment_entrypoint_guard.py`: all checkout/setup-python action refs in the two files must be v7; shared-AI gateway must remain disabled with a synthetic CI secret and read-only permissions; user-job integration must remain bound to the disposable Postgres test database and existing SQL integration fixture.
+- Reused the existing preflight workflow invocation of `tests/test_deployment_entrypoint_guard.py`; no new workflow trigger or deployment behavior was introduced.
+
+### Functional verification
+
+- Exact-head PR CI [46421241047](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46421241047): `api-auth-contract` passed 97 tests; `preflight-safety` passed 50 tests; both compile steps passed.
+- Exact-head push CI [46421229083](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46421229083): `api-auth-contract` passed 97 tests; `preflight-safety` passed 50 tests; both compile steps passed.
+- Job records and raw logs were inspected. The API job ran with Pydantic and Starlette deprecation categories treated as errors; no such warning was emitted. The preflight log shows 50 passing test progress dots and successful compile.
+- The static regression tests executed in both preflight jobs and passed. These tests validate action references and safe workflow configuration; they do not execute the two migrated workflows' own jobs.
+
+### Changed files and exact read-back
+
+- `.github/workflows/shared-ai-security.yml` — blob `c1989617630f55ac218b30d0f2cfff7c36fab72e`
+- `.github/workflows/user-job-database-integration.yml` — blob `615d1dbfb96ea062ec84658a5e365b5bf4ae548b`
+- `tests/test_deployment_entrypoint_guard.py` — final blob `5d1b5398101252d1dfb9d7a7d9140cf858707c49`
+- PR #120 implementation head before this runbook append: `278081a085d0749d6b1d16abafa14c07052d6382`
+- Compare against PR #120 base `81c2e7d2`: 8 commits ahead, 0 behind; only the two workflow files and the existing deployment guard test were added for this batch (the comparison also includes prior PR #120 changes).
+
+All three files were fetched back from the updated PR #120 branch. PR #120 remains draft/open/unmerged and stacked on PR #119; no human review is recorded.
+
+### Explicit verification limits and blockers
+
+- The dedicated `shared-ai-security.yml` and `user-job-database-integration.yml` workflows returned no runs for this PR branch because their own branch/event filters do not match it. The successful 97/50 test suites verify the new static regression guard, not those two workflow jobs end-to-end.
+- The existing `feat/shared-ai-gateway` and `feat/shared-ai-gateway-clean` branch refs exist, but their protection and deployment impact were not verified; no push was made to them.
+- Actual staging runtime identity/ACL/mount/persistence, hosted restart, deployed backup/restore, authenticated live Notion synthetic create/read-back/replay, shared outbox, cross-host execution, tenant/RLS, worker leases, HMAC custody, backup retention, and scientific QC/reproducibility/ethics approvals remain open.
+- PRs #118–#121 remain draft/open/unmerged with no human reviews. No production deployment or research-run write-back occurred.
+
+### Rollback
+
+On the isolated PR #120 head branch only, revert the Batch 172 commits in reverse order: `278081a0` (guard correction), `a769aead` (three static tests), `87ec6876` (user-job workflow), then `28db131e` (shared-AI workflow). This leaves the pre-existing PR #120 Starlette changes intact. No production rollback is required.
+
+### Next exact action
+
+Obtain owner/reviewer approval for PRs #119/#120 and #121. Separately verify protection and deployment status for the existing legacy feature branches before selecting a safe way to execute the two migrated workflows on their intended refs. Continue owner-authorized read-only staging inspection and synthetic-only recovery acceptance; keep research-run write-back disabled and Production HOLD.
+
+## Batch 173 — execute remaining feature workflow acceptance on the isolated PR stack (2026-11-30)
+
+**Status: both migrated feature workflows executed successfully on the isolated PR #120 stack. The focused regression suite passed. Shared-AI tests now use the dedicated test requirements and treat Pydantic/Starlette deprecations as errors. No merge or deployment.**
+
+### Read-first and branch safety
+
+After Batch 172, the two workflows were configured to run on a matching isolated PR base branch rather than pushing to existing legacy trigger branches.
+
+Read-only inspection found:
+- `feat/shared-ai-gateway` and `feat/shared-ai-gateway-clean` are unprotected; GitHub deployment records for those refs were empty.
+- `feat/shared-ai-gateway-clean` is the head of open draft PR #97, which is not mergeable and has no human review.
+- PR #111 is the active shared-gateway stack on `feat/shared-ai-gateway-rebase-oct25`, the existing base of PR #118. That branch is unprotected and is treated as a staging auto-deployment base in the roadmap.
+- No push was made to any legacy or staging base branch. GitHub deployment records do not establish external Render auto-deploy configuration, so they were not treated as proof that a branch is safe to push.
+
+### Implementation
+
+- Added `feat/pydantic-v2-api-contracts-20261128` to the pull_request branch list only in both migrated workflows. Existing `main` PR trigger and all push branch filters remain unchanged.
+- Added a static regression test asserting the isolated PR filter and unchanged push filters.
+- Updated the Shared AI security workflow to install `requirements-api-test.txt` (which brings in httpx2) plus the existing numpy/pandas test dependencies.
+- Added Pydantic v2 and Starlette deprecation warning-as-error flags to the Shared AI test command.
+- Added a static regression test requiring the dedicated test requirements and both strict warning flags.
+- Preserved `SHARED_AI_GATEWAY_ENABLED=false`, the synthetic CI-only token, `contents: read`, and the PostgreSQL 16 disposable `app_test` service.
+
+### Functional verification on exact head `130aa58dc3eb3e12942b17b727bad2e71d564158`
+
+- Focused research-run PR workflow [46422355054](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422355054): API authentication/safety 97 passed; preflight 52 passed; both compile steps passed.
+- Shared AI security workflow [46422354522](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422354522): gateway-security job succeeded; 38 tests passed; installed `httpx2` from `requirements-api-test.txt`; Pydantic and Starlette deprecation categories were configured as errors and no such warnings were emitted in the raw log.
+- User Job Database Integration workflow [46422354530](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422354530): disposable PostgreSQL 16 service started; all three SQL migrations applied; tenant isolation, idempotency, quota, cancellation, late-worker completion fencing and RPC privilege assertions passed; 12 concurrent reservations accepted exactly 3; service container stopped successfully.
+- Job records and raw logs for all three workflows were inspected. These were GitHub-hosted disposable CI resources, not managed staging or production databases.
+- Intermediate run [46422110631](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422110631) failed one new static assertion because the test literal was over-escaped. The test was corrected in commit `952dbbfd`, and exact-head run `46422355054` passed.
+- Intermediate PostgreSQL run `46422110484` was cancelled while its container was starting because newer commits superseded the run under the workflow concurrency policy. The final exact-head run `46422354530` completed successfully; this was not recorded as a test failure.
+
+### Changed files and exact read-back
+
+- `.github/workflows/shared-ai-security.yml` — final blob `f8b759532e4433084ab336205dbd485dba3c0421`
+- `.github/workflows/user-job-database-integration.yml` — final blob `3d515bddd5a26848daf38cd34080fec14ee18d59`
+- `tests/test_deployment_entrypoint_guard.py` — final blob `277a79ecd0e9bb0968202def9ed0956e7213080a`
+- Final PR #120 head at this checkpoint: `130aa58dc3eb3e12942b17b727bad2e71d564158`
+
+All three files were fetched back from the branch. The dedicated shared-AI and PostgreSQL workflows now have successful exact-head PR runs; no push to legacy branch refs was needed.
+
+### Verification limits
+
+- These are isolated CI tests. They do not prove managed staging storage, real filesystem ACLs, production database durability, live Render networking, or hosted restart/restore.
+- The disposable SQL suite uses synthetic tenant/job identifiers and a temporary Postgres service; it does not verify Supabase production RLS configuration or the deployed Supabase project.
+- Shared AI tests use synthetic tokens and mocked provider/identity responses; no real Ollama, Supabase, or provider credential was used.
+- PR #120 remains open/draft/unmerged and stacked on PR #119. PRs #118–#121 have no human reviews. PR #97 remains an older draft/non-mergeable branch; PR #111 remains the shared-gateway feature stack. No merge or deployment.
+
+### Rollback
+
+On the isolated PR #120 branch only, revert Batch 173 commits in reverse order: `130aa58d` (strict warning test), `b8f7f26e` (strict Shared AI workflow), `952dbbfd` (PR-filter test literal correction), `6fcb2f14` (PR-filter guard), `7a7012b7` (user-job PR filter), `46599c0b` (shared-AI PR filter). This leaves the earlier Batch 172 action-version migration and PR #120 Starlette work intact. No production rollback.
+
+### Next exact action
+
+Update the PR #120 runbook/description with final Batch 173 evidence, rerun the documentation-triggered exact-head CI, then synchronize the Notion roadmap, build log and editable planner. After that, await human review of PRs #119/#120/#121 and continue owner-authorized read-only staging ACL/mount/backup/restore acceptance. Keep research-run write-back disabled and Production HOLD.
+
+## Batch 174 — durable queue RLS, table grants, sequence grants, and RPC search-path acceptance (2026-11-30)
+
+**Status: exact-head disposable PostgreSQL integration passed. Test-only change; no migration or production database modification.**
+
+### Read-first finding
+
+The three existing migrations explicitly enable RLS on `platform_jobs`, `platform_job_events`, and `user_job_quota_reservations`; revoke direct table access from `anon`/`authenticated`; grant table and identity-sequence access to `service_role`; and define privileged RPCs with `SECURITY DEFINER SET search_path = ''`. The existing SQL integration test covered tenant isolation and RPC execution, but did not directly assert all of those catalog-level boundaries.
+
+### Implementation
+
+Extended `tests/sql/user_job_migrations.integration.sql` with read-only catalog assertions inside the existing disposable-test transaction:
+
+- RLS must be enabled on all three service-owned tables.
+- No RLS policies may expose those queue tables to client roles.
+- `anon` and `authenticated` must have no SELECT/INSERT/UPDATE/DELETE table privileges.
+- `service_role` must have the required four table privileges.
+- Identity sequences for platform-job events and user-job quota reservations must remain inaccessible to client roles and accessible to `service_role`.
+- All five privileged RPCs—claim, finish, fail, reserve quota, and cancel—must be SECURITY DEFINER, pin an empty `search_path`, deny EXECUTE to `anon`/`authenticated`, and allow EXECUTE to `service_role`.
+
+No SQL migration was edited. The new checks only inspect the schema and privilege catalog created in the ephemeral test database.
+
+### Functional verification
+
+- Exact-head PostgreSQL integration [46423086379](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46423086379) completed successfully.
+- The job applied all three existing migrations, executed the expanded SQL integration script, completed the existing tenant/idempotency/quota/cancellation/late-completion/RPC checks, and accepted exactly 3 of 12 concurrent quota reservations.
+- The PostgreSQL 16 service container and temporary Docker network were stopped/removed successfully.
+- The Shared AI security workflow [46422926110](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46422926110) also passed on the immediately preceding code head; Batch 174 changes only the SQL integration test.
+
+### Changed file and read-back
+
+- `tests/sql/user_job_migrations.integration.sql` — final blob `e26650f84343604652291ab491b5ed5f63def9db`
+- Exact tested head: `534cbae4b676946dccec704f486a361f008c237a`
+
+The SQL file was fetched back from the branch and its RLS, table privilege, sequence privilege, and search-path assertions were confirmed present.
+
+### Limits and rollback
+
+This proves the declared migrations' grants and RLS metadata on a fresh disposable PostgreSQL 16 instance. It does not prove the managed Supabase project's deployed schema, real project-level RLS configuration, storage policies, production role grants, or hosted backup/restore. No real tenant data, Supabase credentials, research records, or deployed database was used.
+
+Rollback is one isolated test-only commit: revert `534cbae4` on PR #120. No production rollback.
+
+### Next exact action
+
+Update PR #120 and the Notion roadmap/build log/planner with the final Batch 174 evidence and rerun documentation-triggered CI. Keep PR #120 draft/open/unmerged pending human review. Continue owner-authorized read-only staging ACL/mount/backup/restore acceptance; do not enable research-run write-back.
+
+## Batch 175 — NEMA read-only case storage integration in disposable PostgreSQL (2026-11-30)
+
+**Status: exact-head CI passed. Test-only integration; no live Supabase migration or data change.**
+
+### Read-first finding
+
+The connected Supabase project has existing `nema_cases` and `nema_case_audit` tables with RLS enabled and no client-facing policies reported by the security advisor. The repository's NEMA read-only migration was found at `migrations/supabase/001_nema_case_storage_readonly.sql` (blob `b263a1bd0fcc74352fa934e6066021521eb4dfee`). It grants `service_role` SELECT only, denies direct client grants, and installs UPDATE/DELETE rejection triggers on the audit table.
+
+### Implementation
+
+- Added `tests/sql/nema_case_storage.integration.sql` to assert RLS enabled/no policies, anon/authenticated no table privileges, service_role SELECT-only grants, and presence of both append-only audit triggers.
+- The SQL test inserts two synthetic-only rows in the disposable database and proves UPDATE and DELETE each raise `NEMA case audit events are append-only`; the enclosing transaction is rolled back.
+- Extended `user-job-database-integration.yml` to apply the NEMA read-only migration before the platform queue migrations, execute the new SQL test, and watch `migrations/supabase/**` in both pull-request and main-push path filters.
+- Added a static guard verifying the workflow wires the NEMA migration/test and watches the migration path in both event filters.
+
+### Functional verification
+
+Exact PR head `b2dcb4c401c1ea24d61c6e4996619dc576ea4f85`:
+- [Disposable PostgreSQL integration 46424380984](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424380984): NEMA migration applied; NEMA read-only grants and append-only audit assertions passed; platform queue/quota/cancellation migrations and integration assertions passed; exactly 3 of 12 concurrent quota reservations accepted; PostgreSQL container and network removed.
+- [Research-run PR CI 46424381118](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424381118): API 97 passed, preflight 54 passed, compilation passed.
+- [Shared AI security 46424381022](https://github.com/Chrishem2003/notion-live-analyzer/actions/runs/46424381022): 38 tests passed with httpx2 and strict Pydantic/Starlette warning filters; no matching warnings in raw logs.
+- Job records and raw logs were inspected. The new SQL test ran successfully in the disposable Postgres job; the test uses only synthetic identifiers and rolls back its rows.
+
+### Changed files and read-back
+
+- New `tests/sql/nema_case_storage.integration.sql` — blob `585cd16cdcc66d3da2913108064c0da854ede7ab`
+- `.github/workflows/user-job-database-integration.yml` — blob `c05096b031b9dc81b5e2fa1f65e75645f0c43061`
+- `tests/test_deployment_entrypoint_guard.py` — blob `8a2a9bde464a5314f97d520969791a949d809c24`
+- Existing migration `migrations/supabase/001_nema_case_storage_readonly.sql` — blob `b263a1bd0fcc74352fa934e6066021521eb4dfee`
+- Exact tested head: `b2dcb4c401c1ea24d61c6e4996619dc576ea4f85`
+
+All changed files were fetched back from the branch.
+
+### Rollback
+
+Batch 175 is isolated to PR #120: revert in reverse order `b2dcb4c4` (static guard correction), `c6f09d66` (main push path filter), `1f3a87df` (workflow wiring), `eda16d13` (new SQL test file). No Supabase migration was applied; no production rollback.
+
+---
+
+## Batch 176 — read-only Supabase and Render staging inventory (2026-11-30)
+
+**Status: read-only inspection complete; no settings, credentials, branches, services, deployments, or data changed.**
+
+### Supabase — project `Chrishem Project`
+
+- Project ref `tymqdhwomggtnsjskxuk`; project status `ACTIVE_HEALTHY`; PostgreSQL 17.11; region `eu-west-1`.
+- Branch listing returned one `main` branch record with status `MIGRATIONS_FAILED` and preview project status `ACTIVE_HEALTHY` (created 2026-11-04). Its relationship to the live default database is not established; do not apply migrations to it automatically.
+- Migration history lists seven applied migrations through `20261025122204_platform_job_content_retention`. It does not list `20261025162000_user_job_quota_reservations` or `20261025170000_user_scoped_job_cancellation`, although both passed in disposable PostgreSQL CI. The history also lists `20261022182428_harden_nema_audit_trigger_search_path`; no matching source file was found in the inspected PR #111 tree, so migration provenance/source drift remains unresolved.
+- Public table metadata returned zero rows for `nema_cases`, `nema_case_audit`, `platform_jobs`, `platform_job_events`, and `ev_workspace_snapshots`; all five reported RLS enabled. The separate `ev_workspace_snapshots` table was left untouched.
+- Security advisor: four INFO findings for RLS enabled/no policy on NEMA and platform queue tables; one WARN finding that leaked-password protection is disabled. Health advisor returned no findings.
+- A combined read-only role-grant and historical Postgres-log query timed out. It was not retried; direct grants for NEMA tables and the cause of `MIGRATIONS_FAILED` remain unverified. No project data or credentials were read or changed.
+
+### Render — Chris's workspace
+
+- `notion-live-analyzer-staging` and `notion-live-analyzer-staging-api` are Free web services, both auto-deploying from `feat/shared-ai-gateway-rebase-oct25`. That branch is therefore treated as deployment-sensitive and was not pushed to.
+- Both staging services report `0.0.0.0/0` IP allowlist and empty `healthCheckPath`. These are owner-approved network/health configuration decisions; no changes were made.
+- Latest live staging deployment for both services is 2026-10-29 17:21 UTC, commit `2cff6aea7811a91e5fe478d16c992257e1afb94f` (“Add safe diagnostics for NEMA staging storage failures”). No newer deployment appeared in the returned deploy history.
+- No Render Postgres instances were found. One free Key Value service, `notion-live-analyzer-ai-rate-limit`, is available with `persistenceMode: off`; it is not durable storage.
+- A filtered search of staging API app logs for error-level messages containing “storage” from 2026-11-01 through 2026-11-30 returned no matches. This is not proof of storage durability or absence of other errors.
+- No environment variable values or credentials were read. The separate Executive Visuals staging project/services were not changed.
+
+### Owner decisions and blockers
+
+- Do not enable leaked-password protection, change IP allowlists/health checks, apply the two unapplied queue migrations, or repair the `MIGRATIONS_FAILED` branch without owner review.
+- No Render Postgres or durable persistent store exists in the returned workspace inventory. Provisioning a paid database/storage resource requires exact cost review and explicit approval.
+- The current queue CI proves migration behavior on disposable PostgreSQL only; it does not establish deployed Supabase grants, branch migration state, production durability, or hosted restore.
+- The RLS no-policy INFO findings may be intentional for service-only tables; direct live grants for NEMA could not be verified because the metadata query timed out.
+- Research-run write-back remains disabled. No production deployment or sensitive research publication occurred.
+
+### Next exact action
+
+Obtain owner approval for the Supabase migration drift/failed branch investigation and the leaked-password protection setting; obtain the approved Render ingress allowlist and health-check policy; and decide whether any durable storage can be provisioned within the approved $0 constraint. Until then, keep the staging auto-deploy branch untouched, do not apply the unapplied migrations, keep research-run write-back disabled, and Production HOLD.

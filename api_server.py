@@ -192,7 +192,7 @@ def write_research_run(
     expected_manifest_hash = build_run_manifest_hash(payload.model_dump())
     if payload.manifest_hash and payload.manifest_hash != expected_manifest_hash:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="manifest_hash does not match the submitted run inputs.",
         )
 
@@ -306,7 +306,7 @@ def write_research_run(
             detail={"message": str(exc), "retry_rule": "Reuse the same run_id; do not create a new ID."},
         ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except ResearchRunWriteError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
