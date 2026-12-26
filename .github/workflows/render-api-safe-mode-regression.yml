@@ -3,7 +3,7 @@ name: Render API Safe-Mode Regression
 on:
   push:
     branches:
-      - bio-research/batch-206-safe-mode-test-2026-12-22
+      - "bio-research/**"
     paths:
       - "tests/test_render_api_storage_defaults.py"
       - ".github/workflows/render-api-safe-mode-regression.yml"
