@@ -56,3 +56,38 @@ def test_stale_pending_reservation_moves_to_recovery_state(tmp_path):
             ("run-stale",),
         )
     assert ledger.reserve("run-stale", payload)["action"] == "recover"
+
+
+# Kept at module scope so spawned worker processes can import it.
+def _reserve_in_process(database_path, run_id, payload):
+    ledger = RunIdempotencyLedger(database_path)
+    return ledger.reserve(run_id, payload)
+
+
+def test_concurrent_processes_create_only_one_reservation(tmp_path):
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    database_path = str(tmp_path / "shared" / "process-runs.sqlite3")
+    # Initialize the schema before starting workers; all workers then contend
+    # on the same file, as separate API processes would.
+    RunIdempotencyLedger(database_path)
+    payload = {"run_name": "Synthetic multi-process run", "project": "project-process"}
+    run_id = "run-process-concurrency"
+    worker_count = 12
+
+    with ProcessPoolExecutor(
+        max_workers=6,
+        mp_context=multiprocessing.get_context("spawn"),
+    ) as executor:
+        results = list(executor.map(
+            _reserve_in_process,
+            [database_path] * worker_count,
+            [run_id] * worker_count,
+            [payload] * worker_count,
+        ))
+
+    actions = [result["action"] for result in results]
+    assert actions.count("reserved") == 1
+    assert actions.count("in_progress") == worker_count - 1
+    assert all(result["page_id"] is None for result in results)
