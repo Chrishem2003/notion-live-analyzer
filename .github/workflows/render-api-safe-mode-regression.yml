@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "bio-research/**"
+      - "feat/shared-ai-gateway-rebase-oct25"
     paths:
       - "tests/test_render_api_storage_defaults.py"
       - "tests/test_research_run_idempotency.py"
@@ -13,6 +14,7 @@ on:
       - feat/shared-ai-gateway-rebase-oct25
     paths:
       - "tests/test_render_api_storage_defaults.py"
+      - "tests/test_research_run_idempotency.py"
       - ".github/workflows/render-api-safe-mode-regression.yml"
 
 permissions:
