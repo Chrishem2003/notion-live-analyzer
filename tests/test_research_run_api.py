@@ -144,6 +144,29 @@ def test_health_reports_free_plan_safe_mode(api, monkeypatch):
     }
 
 
+def test_endpoint_rejects_incorrect_api_key(api):
+    _, client, _ = api
+    response = client.post(
+        "/api/v1/research-runs",
+        headers={"X-API-Key": "incorrect-test-key"},
+        json=request_payload(),
+    )
+    assert response.status_code == 401
+
+
+def test_endpoint_rejects_ephemeral_ledger_without_explicit_override(api, monkeypatch):
+    _, client, required = api
+    monkeypatch.setenv("RESEARCH_RUN_ALLOW_EPHEMERAL_LEDGER", "false")
+    monkeypatch.setenv("RESEARCH_RUN_IDEMPOTENCY_DB", "/tmp/bio-research-test-ledger.sqlite3")
+    response = client.post(
+        "/api/v1/research-runs",
+        headers={"X-API-Key": "test-platform-key"},
+        json=request_payload(),
+    )
+    assert response.status_code == 503
+    assert "Ephemeral idempotency storage is disabled" in response.text
+
+
 def test_endpoint_requires_api_key(api):
     _, client, _ = api
     response = client.post("/api/v1/research-runs", json=request_payload())
