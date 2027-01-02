@@ -428,3 +428,14 @@ def test_endpoint_rejects_protocol_not_linked_to_selected_project(api, monkeypat
     )
     assert response.status_code == 422
     assert "Protocol → Project" in response.json()["detail"]
+
+def test_endpoint_fails_closed_when_server_api_key_is_not_configured(api, monkeypatch):
+    api_server, client, _ = api
+    monkeypatch.setattr(api_server, "API_KEY", None)
+    response = client.post(
+        "/api/v1/research-runs",
+        headers={"X-API-Key": "test-platform-key"},
+        json=request_payload(),
+    )
+    assert response.status_code == 503
+    assert "PLATFORM_API_KEY is not configured" in response.json()["detail"]
